@@ -1,3 +1,13 @@
+# lenovo
+
+```
+cd ~ && curl -L -o mueper-server.deb https://github.com/ccho87hn-debug/mueper/raw/claude/serene-clarke-4w2mb0/dist/mueper-server_1.0_all.deb
+file mueper-server.deb
+
+
+sudo apt update && sudo apt install -y ibus ibus-hangul im-config libglib2.0-bin && im-config -n ibus && gsettings set org.freedesktop.ibus.general preload-engines "['hangul']" && gsettings set org.freedesktop.ibus.general engines-order "['hangul']" && gsettings set org.freedesktop.ibus.general use-system-keyboard-layout true && sudo sed -i 's/^XKBOPTIONS=.*/XKBOPTIONS="korean:ralt_hangul,korean:rctrl_hanja"/' /etc/default/keyboard && sudo reboot
+```
+
 # Mueper
 
 개인용 음악 서버(리눅스 노트북) + 안드로이드 앱.
