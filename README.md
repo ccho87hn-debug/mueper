@@ -67,6 +67,8 @@ sudo systemctl restart systemd-logind   # 로그인 세션이 끊길 수 있으�
 
 ## 3. Tailscale (노트북 A와 폰 B 모두)
 
+> 빠른 방법: `./server/deploy/setup-remote.sh` 한 번이면 아래 2·3번(덮개 설정, Tailscale, HTTPS 공개)을 자동으로 하고 앱에 넣을 값까지 출력합니다. 로그인과 콘솔에서 HTTPS 켜기만 직접 하면 됩니다.
+
 노트북:
 
 ```bash
