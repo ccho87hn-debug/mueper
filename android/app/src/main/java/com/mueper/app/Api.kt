@@ -15,13 +15,18 @@ data class Video(val id: String, val title: String, val channel: String, val dur
 data class Song(val file: String, val title: String, val id: String?)
 data class Job(val id: String, val status: String, val error: String?)
 
+class AuthException : RuntimeException("토큰이 맞지 않아요")
+
 object Api {
-    private val base = BuildConfig.SERVER_URL
+    private val base get() = Conn.url
 
     /** 모든 요청(스트리밍 포함)에 토큰 헤더를 붙이는 클라이언트. 디스크 캐시는 쓰지 않는다. */
     val client: OkHttpClient = OkHttpClient.Builder()
         .addInterceptor { chain ->
-            chain.proceed(chain.request().newBuilder().header("X-Token", BuildConfig.MUSICBOX_TOKEN).build())
+            val t = Conn.token
+            val b = chain.request().newBuilder()
+            if (t.isNotEmpty()) b.header("X-Token", t)
+            chain.proceed(b.build())
         }
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
@@ -29,9 +34,37 @@ object Api {
 
     fun streamUrl(file: String) = "$base/api/stream/" + Uri.encode(file)
 
+    private val checkClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+
+    /** 입력받은 주소/토큰이 맞는지 확인. 반환: 정규화된 주소(성공) 또는 에러 문구. 토큰은 문구에 넣지 않는다. */
+    suspend fun check(rawUrl: String, token: String): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        val url = rawUrl.trim().trimEnd('/')
+        if (token.isBlank()) return@withContext null to "토큰을 입력하세요"
+        if (!url.startsWith("https://", ignoreCase = true))
+            return@withContext null to "https:// 로 시작하는 주소만 쓸 수 있어요"
+        val req = try {
+            Request.Builder().url("$url/api/library").header("X-Token", token.trim()).build()
+        } catch (_: IllegalArgumentException) {
+            return@withContext null to "주소 형식이 올바르지 않아요"
+        }
+        try {
+            checkClient.newCall(req).execute().use { r ->
+                when {
+                    r.code == 401 -> null to "토큰이 맞지 않아요"
+                    r.isSuccessful -> url to null
+                    else -> null to "서버 오류 (${r.code}). 주소와 서버 상태를 확인하세요"
+                }
+            }
+        } catch (_: java.io.IOException) {
+            null to "서버에 접속할 수 없어요. 폰의 Tailscale이 켜져 있는지, 주소가 맞는지 확인하세요"
+        }
+    }
+
     private fun call(req: Request): String {
         client.newCall(req).execute().use { r ->
             val body = r.body?.string().orEmpty()
+            if (r.code == 401) throw AuthException()
             if (!r.isSuccessful) {
                 val msg = runCatching { JSONObject(body).optString("error") }.getOrNull()
                 throw RuntimeException(if (msg.isNullOrBlank()) "서버 오류 (${r.code})" else msg)

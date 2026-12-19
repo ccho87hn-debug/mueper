@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +58,55 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun App(vm: MainViewModel) {
+    if (!vm.connected) ConnectScreen(vm) else MainApp(vm)
+}
+
+// ---------- 서버 연결 ----------
+@Composable
+private fun ConnectScreen(vm: MainViewModel) {
+    var url by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    val fieldColors = TextFieldDefaults.colors(
+        focusedContainerColor = Surface2, unfocusedContainerColor = Surface2,
+        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+    )
+    Column(
+        Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("Mueper", fontSize = 34.sp, fontWeight = FontWeight.Bold)
+        Text("내 서버에 연결하세요", color = Dim, modifier = Modifier.padding(top = 4.dp, bottom = 24.dp))
+        TextField(
+            url, { url = it }, label = { Text("서버 주소 (https://...ts.net)") },
+            singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        TextField(
+            token, { token = it }, label = { Text("토큰") },
+            singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { vm.connect(url, token) }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        vm.connectError?.let { Text(it, color = Accent, modifier = Modifier.padding(top = 12.dp)) }
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = { vm.connect(url, token) }, enabled = !vm.connecting,
+            colors = ButtonDefaults.buttonColors(containerColor = Accent),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        ) {
+            if (vm.connecting) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+            else Text("연결", fontSize = 17.sp)
+        }
+    }
+}
+
+@Composable
+private fun MainApp(vm: MainViewModel) {
     var tab by remember { mutableIntStateOf(0) }
 
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -186,8 +237,21 @@ private fun VideoRow(v: Video, vm: MainViewModel) {
 @Composable
 private fun LibraryScreen(vm: MainViewModel) {
     LaunchedEffect(Unit) { vm.loadLibrary() }
+    var confirm by remember { mutableStateOf(false) }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("서버 변경") },
+        text = { Text("저장된 연결 정보를 지우고 재생을 멈춰요. 다시 연결할 수 있어요.") },
+        confirmButton = { TextButton({ confirm = false; vm.logout() }) { Text("변경", color = Accent) } },
+        dismissButton = { TextButton({ confirm = false }) { Text("취소") } },
+    )
     Column(Modifier.fillMaxSize()) {
-        LargeTitle("내 노래")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { LargeTitle("내 노래") }
+            TextButton({ confirm = true }, Modifier.padding(end = 8.dp).heightIn(min = 48.dp)) {
+                Text("서버 변경", color = Dim)
+            }
+        }
         when {
             vm.libraryError != null && vm.library.isEmpty() -> Message(vm.libraryError!!, Accent)
             vm.library.isEmpty() -> Message(if (vm.libraryLoading) "불러오는 중…" else "저장된 노래가 없어요. 검색 탭에서 받아보세요")

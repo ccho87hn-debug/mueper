@@ -18,6 +18,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
+    // 서버 연결
+    var connected by mutableStateOf(Conn.isSet); private set
+    var connecting by mutableStateOf(false); private set
+    var connectError by mutableStateOf<String?>(null); private set
+
     // 내 노래
     var library by mutableStateOf<List<Song>>(emptyList()); private set
     var libraryLoading by mutableStateOf(false); private set
@@ -50,8 +55,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             syncPlayer(c)
         }, ContextCompat.getMainExecutor(ctx))
 
-        loadLibrary()
+        if (connected) loadLibrary()
         viewModelScope.launch { pollJobs() }
+    }
+
+    fun connect(url: String, token: String) {
+        if (connecting) return
+        viewModelScope.launch {
+            connecting = true; connectError = null
+            val (ok, err) = Api.check(url, token)
+            if (ok != null) {
+                Conn.save(getApplication(), ok, token.trim())
+                connected = true
+                loadLibrary()
+            } else {
+                connectError = err
+            }
+            connecting = false
+        }
+    }
+
+    /** 저장 정보 삭제 + 재생 중지 + 연결 화면으로. */
+    fun logout(message: String? = null) {
+        Conn.clear(getApplication())
+        controller?.run { stop(); clearMediaItems() }
+        library = emptyList(); results = emptyList(); jobs.clear(); tracked.clear()
+        libraryError = null; searchError = null
+        nowTitle = null; nowFile = null; isPlaying = false
+        connectError = message
+        connected = false
+    }
+
+    /** 401이면 연결 화면으로 돌려보내고 true. */
+    private fun authFailed(t: Throwable): Boolean {
+        if (t !is AuthException) return false
+        logout("토큰이 맞지 않아 연결이 끊겼어요. 다시 연결하세요")
+        return true
     }
 
     private fun syncPlayer(p: Player) {
@@ -66,7 +105,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             libraryLoading = true
             runCatching { Api.library() }
                 .onSuccess { library = it; libraryError = null }
-                .onFailure { libraryError = it.message ?: "목록을 불러오지 못했어요" }
+                .onFailure { if (!authFailed(it)) libraryError = it.message ?: "목록을 불러오지 못했어요" }
             libraryLoading = false
         }
     }
@@ -77,7 +116,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             searching = true; searchError = null
             runCatching { Api.search(q.trim()) }
                 .onSuccess { results = it }
-                .onFailure { searchError = it.message ?: "검색에 실패했어요" }
+                .onFailure { if (!authFailed(it)) searchError = it.message ?: "검색에 실패했어요" }
             searching = false
         }
     }
@@ -87,15 +126,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             jobs[v.id] = Job(v.id, "queued", null)
             runCatching { Api.download(v.id) }
                 .onSuccess { jobs[v.id] = it; if (it.status != "done") tracked += v.id else loadLibrary() }
-                .onFailure { jobs[v.id] = Job(v.id, "error", it.message) }
+                .onFailure { if (!authFailed(it)) jobs[v.id] = Job(v.id, "error", it.message) }
         }
     }
 
     private suspend fun pollJobs() {
         while (true) {
             delay(2000)
-            if (tracked.isEmpty()) continue
-            val list = runCatching { Api.jobs() }.getOrNull() ?: continue
+            if (!connected || tracked.isEmpty()) continue
+            val r = runCatching { Api.jobs() }
+            r.exceptionOrNull()?.let { authFailed(it) }
+            val list = r.getOrNull() ?: continue
             var finished = false
             for (j in list) {
                 if (j.id !in tracked) continue
