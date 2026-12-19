@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -14,6 +16,34 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+    }
+    // 서명 키(android/keystore/mueper.jks)는 저장소에 올리지 않는다. ./make-keystore.sh 로 한 번 만들고,
+    // 비밀번호는 keystore/keystore.properties(로컬) 또는 환경변수 MUEPER_KS_PASS(GitHub Actions)에서 읽는다.
+    // 키가 있으면 debug/release를 같은 키로 서명해 새 APK를 기존 앱 위에 덮어 설치할 수 있다.
+    val ks = rootProject.file("keystore/mueper.jks")
+    val ksProps = Properties().apply {
+        val f = rootProject.file("keystore/keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    val ksPass: String? = ksProps.getProperty("password") ?: System.getenv("MUEPER_KS_PASS")
+    if (ks.exists() && !ksPass.isNullOrEmpty()) {
+        signingConfigs {
+            create("mueper") {
+                storeFile = ks
+                storePassword = ksPass
+                keyAlias = "mueper"
+                keyPassword = ksPass
+            }
+        }
+        buildTypes {
+            getByName("debug") { signingConfig = signingConfigs.getByName("mueper") }
+            getByName("release") { signingConfig = signingConfigs.getByName("mueper") }
+        }
+    } else {
+        buildTypes {
+            // 키가 없으면 release도 설치 가능하도록 debug 키로 서명 (이 경우 덮어 설치는 같은 PC의 빌드끼리만 가능)
+            getByName("release") { signingConfig = signingConfigs.getByName("debug") }
+        }
     }
     buildFeatures { compose = true }
     compileOptions {

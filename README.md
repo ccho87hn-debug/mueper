@@ -53,6 +53,8 @@ curl -H "X-Token: $TOKEN" -H "Range: bytes=0-99" -i "http://127.0.0.1:8080/api/s
 | GET | `/api/jobs` | 작업 상태: `queued` / `downloading` / `done` / `error` |
 | GET | `/api/library` | 저장된 mp3 (최신순) |
 | GET | `/api/stream/<file>` | Range 지원 스트리밍 |
+| GET/POST | `/api/playlists` | 재생목록 목록 / 새로 만들기 `{name}` |
+| PUT/DELETE | `/api/playlists/<id>` | 이름·곡 변경 `{name?, files?}` / 목록 삭제 (곡 파일은 유지) |
 
 인증: `X-Token` 헤더 또는 `?token=` 쿼리.
 
@@ -99,34 +101,62 @@ tailscale serve status        # https://<기기이름>.<tailnet>.ts.net 주소 �
 이 `https://...ts.net` 주소가 앱의 `SERVER_URL`입니다. 포트포워딩은 필요 없습니다.
 폰에서 Tailscale이 켜져 있어야 접속됩니다.
 
-## 4. 안드로이드 앱 빌드·설치
+## 4. 안드로이드 앱 설치
 
-필요: JDK 17+, Android SDK (platform 35, build-tools 35).
+서버 주소와 토큰은 **앱에서 입력**합니다. 빌드할 때 넣지 않으므로 APK 하나를 누구나 같은 파일로 쓸 수 있습니다.
+
+### 방법 A: GitHub Releases에서 APK 받기 (추천)
+1. 폰 브라우저에서 이 저장소의 **Releases** 페이지를 열고 최신 `mueper.apk`를 받습니다.
+2. 파일을 열어 설치합니다. "출처를 알 수 없는 앱" 허용을 물으면 브라우저를 허용합니다.
+3. 앱을 열면 연결 화면이 나옵니다. 둘 중 하나로 연결합니다.
+   - **QR로 연결:** 노트북에서 `./server/deploy/show-qr.sh`를 실행하고, 앱의 [QR로 연결]로 화면의 QR을 찍습니다.
+   - **직접 입력:** 서버 주소(`https://...ts.net`)와 토큰(`sudo grep MUSICBOX_TOKEN /etc/mueper.env`)을 입력합니다.
+4. 처음 재생할 때 알림 권한과 배터리 최적화 제외 안내가 나오면 허용하세요.
+
+업데이트는 새 APK를 받아 **그 위에 덮어서 설치**하면 됩니다. 저장된 연결 정보는 유지됩니다.
+(저장소를 비공개로 바꿨다면 폰 브라우저에서 GitHub에 로그인해야 받을 수 있습니다.)
+서버를 바꾸고 싶으면 앱의 "내 노래" 탭 오른쪽 위 **서버 변경**을 누르세요.
+
+### 방법 B: 직접 빌드
+필요: JDK 17 (JDK 25는 Kotlin 때문에 빌드가 실패합니다), Android SDK (platform 35, build-tools 35).
 
 ```bash
 cd android
-cp local.properties.example local.properties
-nano local.properties        # sdk.dir, SERVER_URL, MUSICBOX_TOKEN 입력
-./gradlew assembleDebug
+echo "sdk.dir=/path/to/Android/Sdk" > local.properties
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew assembleDebug
 ```
 
-APK 위치: `android/app/build/outputs/apk/debug/app-debug.apk`
+APK 위치: `android/app/build/outputs/apk/debug/app-debug.apk` (서버 주소·토큰은 들어 있지 않습니다)
 
-폰 설치:
-1. APK를 폰으로 옮깁니다 (USB, `adb install app-debug.apk`, 또는 Tailscale/클라우드 공유).
-2. 폰에서 APK를 열면 "출처를 알 수 없는 앱 설치" 허용을 요청합니다 → 설정에서 해당 앱(파일 관리자/브라우저)에 허용.
-3. 설치 후 실행하면 알림 권한을 묻습니다. **허용해야** 알림창/잠금화면 컨트롤이 보입니다.
+### 업데이트를 덮어서 설치하려면: 서명 키 (한 번만 설정)
+안드로이드는 앱 서명이 같아야 덮어 설치합니다. 키는 **저장소에 올리지 않고** GitHub Secrets에 둡니다.
 
-서버 주소나 토큰이 바뀌면 `local.properties`를 고치고 다시 빌드하세요 (앱에서는 입력받지 않습니다).
+```bash
+cd android && ./make-keystore.sh
+```
+
+화면에 나오는 안내대로 저장소 Settings → Secrets and variables → Actions에 두 개를 등록합니다.
+- `KEYSTORE_BASE64`: `base64 -w0 android/keystore/mueper.jks` 의 출력
+- `KEYSTORE_PASSWORD`: 스크립트가 보여준 비밀번호
+
+`android/keystore/mueper.jks`는 **백업**해 두세요 (잃어버리면 이후 덮어 설치가 안 됩니다). 이 파일과 `keystore.properties`는 `.gitignore`로 막혀 있습니다.
+같은 키를 PC에서도 쓰려면 `android/keystore/`에 두면 debug/release 빌드가 모두 이 키로 서명됩니다.
+
+### 새 버전 배포 (Releases)
+```bash
+git tag v1.1 && git push origin v1.1
+```
+태그를 올리면 GitHub Actions가 APK를 빌드해 Releases에 `mueper.apk`로 붙입니다. (`.github/workflows/android.yml`, 수동 실행도 가능)
+Secrets를 등록하지 않으면 임시 키로 서명되어 기존 앱 위에 덮어 설치되지 않을 수 있습니다.
 
 ## 앱 구성
 
-- 하단 탭 2개: **검색**(후보 → 받기 → 대기/받는 중/완료/오류 표시), **내 노래**(탭하면 스트리밍 재생)
+- 하단 탭 2개: **검색**(후보 → 받기 → 대기/받는 중/완료/오류 표시), **내 노래**(전체 곡 / 재생목록)
 - 하단 재생 바: 이전곡 / 재생·일시정지 / 다음곡
-- 재생은 Media3 `MediaSessionService`(포그라운드 서비스, `mediaPlayback`)라서 화면을 꺼도 유지되고
-  알림·잠금화면·블루투스 버튼이 동작합니다.
-- 파일은 캐시/다운로드하지 않습니다 (ExoPlayer 메모리 버퍼만 사용).
-- 만들지 않은 것: 재생목록, 반복·셔플, 삭제, 계정, 설정 화면.
+- **재생목록:** 서버에 저장됩니다(앱을 지워도 유지). 곡 옆 버튼으로 추가, 목록에서 곡 빼기·이름 변경·목록 삭제. 곡 파일은 삭제되지 않습니다.
+- 재생은 Media3 `MediaSessionService`(포그라운드 서비스, `mediaPlayback`)라서 화면을 꺼도 유지되고 알림·잠금화면·블루투스 버튼이 동작합니다.
+- 파일은 캐시/다운로드하지 않습니다 (ExoPlayer 메모리 버퍼만 사용). 연결 정보는 폰 안에서 Android Keystore 키로 암호화해 저장합니다.
+- 만들지 않은 것: 반복·셔플, 곡 파일 삭제, 계정.
 
 ## 백그라운드 재생이 끊길 때 (폰 절전 설정)
 
