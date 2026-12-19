@@ -28,6 +28,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var libraryLoading by mutableStateOf(false); private set
     var libraryError by mutableStateOf<String?>(null); private set
 
+    // 재생목록 (서버에 저장)
+    var playlists by mutableStateOf<List<Playlist>>(emptyList()); private set
+    var notice by mutableStateOf<String?>(null); private set
+    fun clearNotice() { notice = null }
+
     // 검색 / 추출
     var results by mutableStateOf<List<Video>>(emptyList()); private set
     var searching by mutableStateOf(false); private set
@@ -58,7 +63,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             syncPlayer(c)
         }, ContextCompat.getMainExecutor(ctx))
 
-        if (connected) loadLibrary()
+        if (connected) { loadLibrary(); loadPlaylists() }
         viewModelScope.launch { pollJobs() }
     }
 
@@ -70,7 +75,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (ok != null) {
                 Conn.save(getApplication(), ok, token.trim())
                 connected = true
-                loadLibrary()
+                loadLibrary(); loadPlaylists()
             } else {
                 connectError = err
             }
@@ -82,7 +87,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun logout(message: String? = null) {
         Conn.clear(getApplication())
         controller?.run { stop(); clearMediaItems() }
-        library = emptyList(); results = emptyList(); jobs.clear(); tracked.clear()
+        library = emptyList(); playlists = emptyList(); results = emptyList(); jobs.clear(); tracked.clear()
         libraryError = null; searchError = null
         nowTitle = null; nowFile = null; isPlaying = false
         connectError = message
@@ -111,6 +116,57 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { if (!authFailed(it)) libraryError = it.message ?: "목록을 불러오지 못했어요" }
             libraryLoading = false
         }
+    }
+
+    fun loadPlaylists() {
+        viewModelScope.launch {
+            runCatching { Api.playlists() }
+                .onSuccess { playlists = it }
+                .onFailure { authFailed(it) }
+        }
+    }
+
+    private fun replacePlaylist(p: Playlist) {
+        playlists = if (playlists.any { it.id == p.id }) playlists.map { if (it.id == p.id) p else it } else playlists + p
+    }
+
+    private fun playlistOp(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            runCatching { block() }.onFailure { if (!authFailed(it)) notice = it.message ?: "재생목록 작업에 실패했어요" }
+        }
+    }
+
+    fun createPlaylist(name: String, addFile: String? = null) = playlistOp {
+        var p = Api.createPlaylist(name)
+        if (addFile != null) p = Api.updatePlaylist(p.id, files = listOf(addFile))
+        replacePlaylist(p)
+        if (addFile != null) notice = "\"${p.name}\"에 추가했어요"
+    }
+
+    fun addToPlaylist(id: String, file: String) = playlistOp {
+        val cur = playlists.firstOrNull { it.id == id } ?: return@playlistOp
+        if (file in cur.files) { notice = "이미 들어 있어요"; return@playlistOp }
+        replacePlaylist(Api.updatePlaylist(id, files = cur.files + file))
+        notice = "\"${cur.name}\"에 추가했어요"
+    }
+
+    fun removeFromPlaylist(id: String, file: String) = playlistOp {
+        val cur = playlists.firstOrNull { it.id == id } ?: return@playlistOp
+        replacePlaylist(Api.updatePlaylist(id, files = cur.files - file))
+    }
+
+    fun renamePlaylist(id: String, name: String) = playlistOp { replacePlaylist(Api.updatePlaylist(id, name = name)) }
+
+    fun deletePlaylist(id: String) = playlistOp {
+        Api.deletePlaylist(id)
+        playlists = playlists.filter { it.id != id }
+    }
+
+    /** 재생목록의 index번째 곡부터, 목록 전체를 대기열로. 지워진 파일은 건너뛴다. */
+    fun playPlaylist(pl: Playlist, index: Int) {
+        val songs = pl.files.mapNotNull { f -> library.firstOrNull { it.file == f } }
+        val start = songs.indexOfFirst { it.file == pl.files.getOrNull(index) }
+        if (start >= 0) playQueue(songs, start)
     }
 
     fun search(q: String) {
@@ -153,15 +209,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun play(index: Int) = playQueue(library, index)
+
     /** 목록 전체를 대기열로 넣고 index부터 재생 → 이전곡/다음곡이 동작한다. */
-    fun play(index: Int) {
+    private fun playQueue(songs: List<Song>, index: Int) {
         val c = controller ?: return
+        if (songs.isEmpty()) return
         maybeAskBattery()
-        val items = library.map { s ->
-            val uri = Api.streamUrl(s.file)
+        val items = songs.map { s ->
             MediaItem.Builder()
                 .setMediaId(s.file)
-                .setUri(uri)
+                .setUri(Api.streamUrl(s.file))
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(s.title).build())
                 .build()
         }

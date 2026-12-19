@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 
 data class Video(val id: String, val title: String, val channel: String, val duration: Int?, val thumbnail: String?)
 data class Song(val file: String, val title: String, val id: String?)
+data class Playlist(val id: String, val name: String, val files: List<String>)
 data class Job(val id: String, val status: String, val error: String?)
 
 class AuthException : RuntimeException("토큰이 맞지 않아요")
@@ -102,6 +103,36 @@ object Api {
             val o = arr.getJSONObject(it)
             Song(o.getString("file"), o.optString("title"), if (o.isNull("id")) null else o.optString("id"))
         }
+    }
+
+    private fun parsePlaylist(o: JSONObject): Playlist {
+        val f = o.optJSONArray("files") ?: JSONArray()
+        return Playlist(o.getString("id"), o.optString("name"), List(f.length()) { f.getString(it) })
+    }
+
+    private val JSON = "application/json".toMediaType()
+
+    suspend fun playlists(): List<Playlist> = withContext(Dispatchers.IO) {
+        val arr = JSONArray(call(Request.Builder().url("$base/api/playlists").build()))
+        List(arr.length()) { parsePlaylist(arr.getJSONObject(it)) }
+    }
+
+    suspend fun createPlaylist(name: String): Playlist = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("name", name).toString().toRequestBody(JSON)
+        parsePlaylist(JSONObject(call(Request.Builder().url("$base/api/playlists").post(body).build())))
+    }
+
+    suspend fun updatePlaylist(id: String, name: String? = null, files: List<String>? = null): Playlist =
+        withContext(Dispatchers.IO) {
+            val o = JSONObject()
+            if (name != null) o.put("name", name)
+            if (files != null) o.put("files", JSONArray(files))
+            parsePlaylist(JSONObject(call(
+                Request.Builder().url("$base/api/playlists/$id").put(o.toString().toRequestBody(JSON)).build())))
+        }
+
+    suspend fun deletePlaylist(id: String) {
+        withContext(Dispatchers.IO) { call(Request.Builder().url("$base/api/playlists/$id").delete().build()) }
     }
 
     private fun parseJob(o: JSONObject) =

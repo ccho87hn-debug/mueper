@@ -4,6 +4,7 @@ import json
 import os
 import queue
 import re
+import secrets
 import subprocess
 import threading
 import time
@@ -162,6 +163,98 @@ def stream(file):
     if p.parent != MUSIC_DIR or not p.is_file():
         abort(404, "not found")
     return send_file(p, mimetype="audio/mpeg", conditional=True, max_age=0)
+
+
+# ---------- playlists (서버에 저장, 곡 파일은 건드리지 않음) ----------
+PL_FILE = MUSIC_DIR / "playlists.json"
+PL_ID_RE = re.compile(r"^[0-9a-f]{12}$")
+PL_MAX, PL_FILES_MAX, PL_NAME_MAX = 100, 1000, 50
+pl_lock = threading.Lock()
+
+
+def pl_load():
+    try:
+        data = json.loads(PL_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def pl_save(items):
+    tmp = PL_FILE.with_name(PL_FILE.name + ".tmp")
+    tmp.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, PL_FILE)          # 원자적 교체
+
+
+def pl_name(v):
+    if not isinstance(v, str) or not v.strip() or len(v.strip()) > PL_NAME_MAX:
+        abort(400, f"name must be 1-{PL_NAME_MAX} chars")
+    return v.strip()
+
+
+def pl_files(v):
+    """저장 폴더 안의 .mp3 파일명만 허용 (존재 여부는 묻지 않음: 지워진 곡은 앱에서 흐리게 표시)."""
+    if not isinstance(v, list) or len(v) > PL_FILES_MAX:
+        abort(400, "files must be a list")
+    out = []
+    for f in v:
+        if (not isinstance(f, str) or "/" in f or "\\" in f or "\x00" in f
+                or not f.endswith(".mp3") or (MUSIC_DIR / f).resolve().parent != MUSIC_DIR):
+            abort(400, "invalid file name")
+        if f not in out:
+            out.append(f)
+    return out
+
+
+@app.get("/api/playlists")
+def playlists_list():
+    with pl_lock:
+        return jsonify(pl_load())
+
+
+@app.post("/api/playlists")
+def playlists_create():
+    body = request.get_json(silent=True) or {}
+    name = pl_name(body.get("name"))
+    with pl_lock:
+        items = pl_load()
+        if len(items) >= PL_MAX:
+            abort(400, "too many playlists")
+        pl = {"id": secrets.token_hex(6), "name": name, "files": []}
+        items.append(pl)
+        pl_save(items)
+    return jsonify(pl), 201
+
+
+@app.put("/api/playlists/<pid>")
+def playlists_update(pid):
+    if not PL_ID_RE.match(pid):
+        abort(404, "not found")
+    body = request.get_json(silent=True) or {}
+    with pl_lock:
+        items = pl_load()
+        pl = next((p for p in items if p.get("id") == pid), None)
+        if pl is None:
+            abort(404, "not found")
+        if "name" in body:
+            pl["name"] = pl_name(body["name"])
+        if "files" in body:
+            pl["files"] = pl_files(body["files"])
+        pl_save(items)
+        return jsonify(pl)
+
+
+@app.delete("/api/playlists/<pid>")
+def playlists_delete(pid):
+    if not PL_ID_RE.match(pid):
+        abort(404, "not found")
+    with pl_lock:                      # 목록만 지운다. mp3 파일은 그대로.
+        items = pl_load()
+        kept = [p for p in items if p.get("id") != pid]
+        if len(kept) == len(items):
+            abort(404, "not found")
+        pl_save(kept)
+    return jsonify(ok=True)
 
 
 if __name__ == "__main__":

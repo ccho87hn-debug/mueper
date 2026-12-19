@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import android.provider.Settings
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -16,12 +17,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -138,6 +144,7 @@ private fun ConnectScreen(vm: MainViewModel) {
 @Composable
 private fun MainApp(vm: MainViewModel, notifOk: Boolean) {
     val ctx = LocalContext.current
+    LaunchedEffect(vm.notice) { vm.notice?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show(); vm.clearNotice() } }
     if (vm.askBattery) AlertDialog(
         onDismissRequest = vm::dismissBatteryAsk,
         title = { Text("화면을 꺼도 계속 재생하려면") },
@@ -294,8 +301,11 @@ private fun VideoRow(v: Video, vm: MainViewModel) {
 // ---------- 내 노래 ----------
 @Composable
 private fun LibraryScreen(vm: MainViewModel) {
-    LaunchedEffect(Unit) { vm.loadLibrary() }
+    LaunchedEffect(Unit) { vm.loadLibrary(); vm.loadPlaylists() }
     var confirm by remember { mutableStateOf(false) }
+    var mode by remember { mutableIntStateOf(0) }            // 0 전체 곡, 1 재생목록
+    var openId by remember { mutableStateOf<String?>(null) }
+    var addTarget by remember { mutableStateOf<Song?>(null) }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("서버 변경") },
@@ -303,6 +313,7 @@ private fun LibraryScreen(vm: MainViewModel) {
         confirmButton = { TextButton({ confirm = false; vm.logout() }) { Text("변경", color = Accent) } },
         dismissButton = { TextButton({ confirm = false }) { Text("취소") } },
     )
+    addTarget?.let { song -> AddToPlaylistDialog(vm, song) { addTarget = null } }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { LargeTitle("내 노래") }
@@ -310,27 +321,172 @@ private fun LibraryScreen(vm: MainViewModel) {
                 Text("서버 변경", color = Dim)
             }
         }
+        if (openId == null) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("전체 곡", "재생목록").forEachIndexed { i, label ->
+                    Box(
+                        Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp))
+                            .background(if (mode == i) Accent else Surface2)
+                            .clickable { mode = i }.padding(horizontal = 18.dp),
+                        Alignment.Center,
+                    ) { Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+                }
+            }
+        }
         when {
-            vm.libraryError != null && vm.library.isEmpty() -> Message(vm.libraryError!!, Accent)
-            vm.library.isEmpty() -> Message(if (vm.libraryLoading) "불러오는 중…" else "저장된 노래가 없어요. 검색 탭에서 받아보세요")
-            else -> LazyColumn(Modifier.fillMaxSize()) {
-                itemsIndexed(vm.library, key = { _, s -> s.file }) { i, s ->
-                    val current = vm.nowFile == s.file
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { vm.play(i) }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Surface2),
-                            Alignment.Center,
-                        ) {
-                            Icon(if (current && vm.isPlaying) Icons.Default.GraphicEq else Icons.Default.MusicNote, null,
-                                tint = if (current) Accent else Dim)
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 17.sp,
-                            color = if (current) Accent else Color.White)
+            openId != null -> PlaylistDetail(vm, openId!!) { openId = null }
+            mode == 0 -> SongList(vm) { addTarget = it }
+            else -> PlaylistList(vm) { openId = it }
+        }
+    }
+}
+
+@Composable
+private fun SongList(vm: MainViewModel, onAdd: (Song) -> Unit) {
+    when {
+        vm.libraryError != null && vm.library.isEmpty() -> Message(vm.libraryError!!, Accent)
+        vm.library.isEmpty() -> Message(if (vm.libraryLoading) "불러오는 중…" else "저장된 노래가 없어요. 검색 탭에서 받아보세요")
+        else -> LazyColumn(Modifier.fillMaxSize()) {
+            itemsIndexed(vm.library, key = { _, s -> s.file }) { i, s ->
+                val current = vm.nowFile == s.file
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { vm.play(i) }
+                        .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Surface2), Alignment.Center) {
+                        Icon(if (current && vm.isPlaying) Icons.Default.GraphicEq else Icons.Default.MusicNote, null,
+                            tint = if (current) Accent else Dim)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Text(s.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 17.sp,
+                        color = if (current) Accent else Color.White)
+                    IconButton({ onAdd(s) }, Modifier.size(48.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "재생목록에 추가", tint = Dim)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NameDialog(title: String, initial: String, confirmLabel: String, onDone: (String) -> Unit, onCancel: () -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(title) },
+        text = {
+            TextField(name, { if (it.length <= 50) name = it }, singleLine = true, placeholder = { Text("재생목록 이름") },
+                shape = RoundedCornerShape(12.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Surface2, unfocusedContainerColor = Surface2,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                ))
+        },
+        confirmButton = { TextButton({ if (name.isNotBlank()) onDone(name.trim()) }) { Text(confirmLabel, color = Accent) } },
+        dismissButton = { TextButton(onCancel) { Text("취소") } },
+    )
+}
+
+@Composable
+private fun AddToPlaylistDialog(vm: MainViewModel, song: Song, onClose: () -> Unit) {
+    var creating by remember { mutableStateOf(false) }
+    if (creating) {
+        NameDialog("새 재생목록", "", "만들고 추가", { vm.createPlaylist(it, song.file); onClose() }, onClose)
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("재생목록에 추가") },
+        text = {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                TextButton({ creating = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("＋ 새 재생목록", color = Accent, modifier = Modifier.fillMaxWidth())
+                }
+                vm.playlists.forEach { p ->
+                    TextButton({ vm.addToPlaylist(p.id, song.file); onClose() }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(p.name, modifier = Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClose) { Text("닫기") } },
+    )
+}
+
+@Composable
+private fun PlaylistList(vm: MainViewModel, onOpen: (String) -> Unit) {
+    var creating by remember { mutableStateOf(false) }
+    if (creating) NameDialog("새 재생목록", "", "만들기", { vm.createPlaylist(it); creating = false }, { creating = false })
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            TextButton({ creating = true }, Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp)) {
+                Text("＋ 새 재생목록", color = Accent, fontSize = 16.sp)
+            }
+        }
+        if (vm.playlists.isEmpty()) item { Message("재생목록이 없어요. 전체 곡에서 곡 옆 버튼으로 추가할 수 있어요") }
+        items(vm.playlists, key = { it.id }) { p ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { onOpen(p.id) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Surface2), Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = Accent)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp)
+                    Text("${p.files.size}곡", color = Dim, fontSize = 13.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistDetail(vm: MainViewModel, id: String, onBack: () -> Unit) {
+    val pl = vm.playlists.firstOrNull { it.id == id }
+    LaunchedEffect(pl == null) { if (pl == null) onBack() }
+    if (pl == null) return
+    var rename by remember { mutableStateOf(false) }
+    var delete by remember { mutableStateOf(false) }
+    if (rename) NameDialog("이름 변경", pl.name, "변경", { vm.renamePlaylist(pl.id, it); rename = false }, { rename = false })
+    if (delete) AlertDialog(
+        onDismissRequest = { delete = false },
+        title = { Text("재생목록 삭제") },
+        text = { Text("\"${pl.name}\" 목록만 삭제돼요. 곡 파일은 그대로 남아요.") },
+        confirmButton = { TextButton({ delete = false; vm.deletePlaylist(pl.id) }) { Text("삭제", color = Accent) } },
+        dismissButton = { TextButton({ delete = false }) { Text("취소") } },
+    )
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onBack, Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "뒤로") }
+            Text(pl.name, Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton({ rename = true }, Modifier.heightIn(min = 48.dp)) { Text("이름", color = Dim) }
+            TextButton({ delete = true }, Modifier.heightIn(min = 48.dp)) { Text("삭제", color = Dim) }
+        }
+        if (pl.files.isEmpty()) Message("비어 있어요. 전체 곡에서 곡을 추가하세요")
+        LazyColumn(Modifier.fillMaxSize()) {
+            itemsIndexed(pl.files, key = { _, f -> f }) { i, f ->
+                val song = vm.library.firstOrNull { it.file == f }
+                val missing = song == null && !vm.libraryLoading
+                val current = vm.nowFile == f
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                        .clickable(enabled = song != null) { vm.playPlaylist(pl, i) }
+                        .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        song?.title ?: (f.removeSuffix(".mp3") + if (missing) "  (없는 곡)" else ""),
+                        Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 17.sp,
+                        color = when { missing -> Dim.copy(alpha = 0.6f); current -> Accent; else -> Color.White },
+                    )
+                    IconButton({ vm.removeFromPlaylist(pl.id, f) }, Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Close, "목록에서 빼기", tint = Dim)
                     }
                 }
             }
