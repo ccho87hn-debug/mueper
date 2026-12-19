@@ -1,0 +1,6 @@
+# 이 파일을 local.properties 로 복사해서 채우세요 (local.properties 는 git에 올라가지 않습니다)
+sdk.dir=/path/to/Android/Sdk
+# Tailscale HTTPS 주소 (https://...ts.net). 끝에 / 없이.
+SERVER_URL=https://my-laptop.tailnet-name.ts.net
+# 서버 /etc/mueper.env 의 MUSICBOX_TOKEN 값
+MUSICBOX_TOKEN=여기에_토큰

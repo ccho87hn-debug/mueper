@@ -1,0 +1,16 @@
+[Unit]
+Description=Mueper music server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=__USER__
+EnvironmentFile=/etc/mueper.env
+ExecStart=/usr/bin/python3 /opt/mueper/app.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
