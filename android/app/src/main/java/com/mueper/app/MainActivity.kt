@@ -66,6 +66,17 @@ private fun App(vm: MainViewModel) {
 private fun ConnectScreen(vm: MainViewModel) {
     var url by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
+    var scanning by remember { mutableStateOf(false) }
+    val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) scanning = true
+    }
+    if (scanning) {
+        QrScanScreen(
+            onScanned = { u, t -> scanning = false; url = u; token = t; vm.connect(u, t) },
+            onClose = { scanning = false },
+        )
+        return
+    }
     val fieldColors = TextFieldDefaults.colors(
         focusedContainerColor = Surface2, unfocusedContainerColor = Surface2,
         focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
@@ -102,6 +113,11 @@ private fun ConnectScreen(vm: MainViewModel) {
             if (vm.connecting) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
             else Text("연결", fontSize = 17.sp)
         }
+        OutlinedButton(
+            onClick = { camPerm.launch(Manifest.permission.CAMERA) },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(top = 8.dp),
+        ) { Text("QR로 연결", color = Accent, fontSize = 17.sp) }
     }
 }
 

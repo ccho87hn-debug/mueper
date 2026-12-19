@@ -9,7 +9,7 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 DEST=/opt/mueper
 
 apt-get update
-apt-get install -y ffmpeg python3-flask curl ca-certificates
+apt-get install -y ffmpeg python3-flask curl ca-certificates qrencode
 
 # yt-dlp 최신 바이너리 (apt 버전은 오래되어 자주 깨짐)
 curl -fL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
