@@ -35,6 +35,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val jobs = mutableStateMapOf<String, Job>()   // video id -> 상태
     private val tracked = mutableSetOf<String>()
 
+    // 첫 재생 때 한 번만 묻는 배터리 최적화 안내
+    var askBattery by mutableStateOf(false); private set
+
     // 재생 상태
     var nowTitle by mutableStateOf<String?>(null); private set
     var nowFile by mutableStateOf<String?>(null); private set
@@ -153,6 +156,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 목록 전체를 대기열로 넣고 index부터 재생 → 이전곡/다음곡이 동작한다. */
     fun play(index: Int) {
         val c = controller ?: return
+        maybeAskBattery()
         val items = library.map { s ->
             val uri = Api.streamUrl(s.file)
             MediaItem.Builder()
@@ -165,6 +169,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         c.prepare()
         c.play()
     }
+
+    private fun maybeAskBattery() {
+        val ctx = getApplication<Application>()
+        val prefs = ctx.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+        if (prefs.getBoolean("battery_asked", false)) return
+        prefs.edit().putBoolean("battery_asked", true).apply()   // 동의/거절과 상관없이 한 번만
+        val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+        if (!pm.isIgnoringBatteryOptimizations(ctx.packageName)) askBattery = true
+    }
+
+    fun dismissBatteryAsk() { askBattery = false }
 
     fun togglePlay() { controller?.let { if (it.isPlaying) it.pause() else it.play() } }
     fun previous() { controller?.seekToPreviousMediaItem() }

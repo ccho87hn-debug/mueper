@@ -1,7 +1,11 @@
 package com.mueper.app
 
 import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -42,6 +48,14 @@ private val Dim = Color(0xFF8E8E93)
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
+    private var notifOk by mutableStateOf(true)
+
+    private fun checkNotif() {
+        notifOk = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    }
+
+    override fun onResume() { super.onResume(); checkNotif() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,14 +65,14 @@ class MainActivity : ComponentActivity() {
                     primary = Accent, background = Color.Black, surface = Color.Black,
                     onBackground = Color.White, onSurface = Color.White,
                 ),
-            ) { App(vm) }
+            ) { App(vm, notifOk) }
         }
     }
 }
 
 @Composable
-private fun App(vm: MainViewModel) {
-    if (!vm.connected) ConnectScreen(vm) else MainApp(vm)
+private fun App(vm: MainViewModel, notifOk: Boolean) {
+    if (!vm.connected) ConnectScreen(vm) else MainApp(vm, notifOk)
 }
 
 // ---------- 서버 연결 ----------
@@ -122,7 +136,23 @@ private fun ConnectScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun MainApp(vm: MainViewModel) {
+private fun MainApp(vm: MainViewModel, notifOk: Boolean) {
+    val ctx = LocalContext.current
+    if (vm.askBattery) AlertDialog(
+        onDismissRequest = vm::dismissBatteryAsk,
+        title = { Text("화면을 꺼도 계속 재생하려면") },
+        text = { Text("폰의 배터리 절전이 앱을 멈출 수 있어요. 이 앱을 절전 제한에서 제외하면 재생이 끊기지 않아요.") },
+        confirmButton = {
+            TextButton({
+                vm.dismissBatteryAsk()
+                val req = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
+                runCatching { ctx.startActivity(req) }.onFailure {
+                    runCatching { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                }
+            }) { Text("설정 열기", color = Accent) }
+        },
+        dismissButton = { TextButton(vm::dismissBatteryAsk) { Text("나중에") } },
+    )
     var tab by remember { mutableIntStateOf(0) }
 
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -134,6 +164,18 @@ private fun MainApp(vm: MainViewModel) {
         containerColor = Color.Black,
         bottomBar = {
             Column {
+                if (!notifOk && vm.nowTitle != null) {
+                    Row(
+                        Modifier.fillMaxWidth().background(Surface1).padding(start = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("알림을 허용해야 알림창·잠금화면 컨트롤이 보여요", Modifier.weight(1f), fontSize = 13.sp, color = Dim)
+                        TextButton({
+                            ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+                        }, Modifier.heightIn(min = 48.dp)) { Text("설정", color = Accent) }
+                    }
+                }
                 if (vm.nowTitle != null) MiniPlayer(vm)
                 NavigationBar(containerColor = Surface1) {
                     val colors = NavigationBarItemDefaults.colors(
