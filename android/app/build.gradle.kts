@@ -46,6 +46,12 @@ android {
         }
     }
     buildFeatures { compose = true }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { it.systemProperty("roborazzi.test.record", "true") }
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -74,5 +80,13 @@ dependencies {
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // 화면 스크린샷 테스트 (JVM에서 Compose를 이미지로 그림, 앱 APK에는 들어가지 않음)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.15.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.45.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.45.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     implementation("io.coil-kt:coil-compose:2.7.0")
 }

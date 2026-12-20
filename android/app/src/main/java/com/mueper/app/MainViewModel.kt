@@ -50,8 +50,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var controller: MediaController? = null
 
+    companion object {
+        /** 스크린샷 테스트에서는 재생 서비스에 연결하지 않는다. */
+        @androidx.annotation.VisibleForTesting
+        internal var connectPlayer = true
+    }
+
     init {
         val ctx = getApplication<Application>()
+        if (connectPlayer) connectController(ctx)
+        if (connected) { loadLibrary(); loadPlaylists() }
+        viewModelScope.launch { pollJobs() }
+    }
+
+    private fun connectController(ctx: Application) {
         val token = SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java))
         val future = MediaController.Builder(ctx, token).buildAsync()
         future.addListener({
@@ -62,9 +74,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             })
             syncPlayer(c)
         }, ContextCompat.getMainExecutor(ctx))
-
-        if (connected) { loadLibrary(); loadPlaylists() }
-        viewModelScope.launch { pollJobs() }
     }
 
     fun connect(url: String, token: String) {
@@ -244,6 +253,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissBatteryAsk() { askBattery = false }
+
+    /** 화면 스크린샷 테스트용 가짜 데이터 (앱 동작에는 쓰이지 않음). */
+    @androidx.annotation.VisibleForTesting
+    internal fun setDemo(
+        lib: List<Song>, pls: List<Playlist>, res: List<Video>, jobMap: Map<String, Job>,
+        title: String?, playing: Boolean,
+    ) {
+        library = lib; playlists = pls; results = res; jobs.putAll(jobMap)
+        nowTitle = title; nowFile = lib.firstOrNull()?.file; isPlaying = playing; connected = true
+    }
 
     fun togglePlay() { controller?.let { if (it.isPlaying) it.pause() else it.play() } }
     fun previous() { controller?.seekToPreviousMediaItem() }
