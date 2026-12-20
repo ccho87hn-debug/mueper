@@ -169,6 +169,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (start >= 0) playQueue(songs, start)
     }
 
+    /** 재생목록 맨 앞의(재생 가능한) 곡부터 전체 재생. */
+    fun playPlaylistAll(pl: Playlist) {
+        val i = pl.files.indexOfFirst { f -> library.any { it.file == f } }
+        if (i >= 0) playPlaylist(pl, i)
+    }
+
     fun search(q: String) {
         if (q.isBlank()) return
         viewModelScope.launch {
