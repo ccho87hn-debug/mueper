@@ -16,6 +16,9 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,6 +41,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -633,22 +638,65 @@ private fun PlaylistDetail(vm: MainViewModel, id: String, onBack: () -> Unit) {
 }
 
 // ---------- 재생 바 (FLO 하단 미니 플레이어) ----------
+private fun mmss(ms: Long): String { val t = ms / 1000; return "%d:%02d".format(t / 60, t % 60) }
+
+/** 재생 바 맨 위의 진행 막대. 누르면 그 위치로, 끌면 놓는 위치로 이동. */
+@Composable
+private fun SeekLine(vm: MainViewModel) {
+    val dur = vm.durationMs
+    var dragFrac by remember { mutableStateOf<Float?>(null) }
+    val frac = dragFrac ?: if (dur > 0) (vm.positionMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    Box(
+        Modifier.fillMaxWidth().height(22.dp)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(dur) {
+                if (dur > 0) detectTapGestures { o -> vm.seekTo(((o.x / widthPx).coerceIn(0f, 1f) * dur).toLong()) }
+            }
+            .pointerInput(dur) {
+                if (dur > 0) detectHorizontalDragGestures(
+                    onDragStart = { o -> dragFrac = (o.x / widthPx).coerceIn(0f, 1f) },
+                    onHorizontalDrag = { change, _ -> change.consume(); dragFrac = (change.position.x / widthPx).coerceIn(0f, 1f) },
+                    onDragEnd = { dragFrac?.let { vm.seekTo((it * dur).toLong()) }; dragFrac = null },
+                    onDragCancel = { dragFrac = null },
+                )
+            },
+        contentAlignment = Alignment.TopStart,
+    ) {
+        val h = if (dragFrac != null) 5.dp else 3.dp
+        Box(Modifier.fillMaxWidth().height(h).background(Color(0xFF3A3A3A)))
+        Box(Modifier.fillMaxWidth(frac).height(h).background(Beige))
+        if (dragFrac != null) {
+            // 끄는 중: 손잡이와 시간 표시
+            Box(Modifier.fillMaxWidth(frac).height(h), contentAlignment = Alignment.CenterEnd) {
+                Box(Modifier.offset(x = 7.dp).size(14.dp).clip(CircleShape).background(Beige))
+            }
+        }
+    }
+}
+
 @Composable
 private fun MiniPlayer(vm: MainViewModel) {
-    Row(
-        Modifier.fillMaxWidth().background(Bar).heightIn(min = 72.dp).padding(start = 18.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(vm.nowTitle.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Text(if (vm.isPlaying) "재생 중" else "일시정지", color = Dim, fontSize = 14.sp, maxLines = 1,
-                modifier = Modifier.padding(top = 2.dp))
+    Column(Modifier.fillMaxWidth().background(Bar)) {
+        SeekLine(vm)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(start = 18.dp, end = 6.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(vm.nowTitle.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (vm.durationMs > 0) "${mmss(vm.positionMs)} / ${mmss(vm.durationMs)}"
+                    else if (vm.isPlaying) "재생 중" else "일시정지",
+                    color = Dim, fontSize = 14.sp, maxLines = 1, modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            IconButton(vm::previous, Modifier.size(50.dp)) { Icon(Icons.Default.SkipPrevious, "이전곡", tint = TextMain, modifier = Modifier.size(36.dp)) }
+            IconButton(vm::togglePlay, Modifier.size(56.dp)) {
+                Icon(if (vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (vm.isPlaying) "일시정지" else "재생", tint = TextMain, modifier = Modifier.size(46.dp))
+            }
+            IconButton(vm::next, Modifier.size(50.dp)) { Icon(Icons.Default.SkipNext, "다음곡", tint = TextMain, modifier = Modifier.size(36.dp)) }
         }
-        IconButton(vm::previous, Modifier.size(50.dp)) { Icon(Icons.Default.SkipPrevious, "이전곡", tint = TextMain, modifier = Modifier.size(36.dp)) }
-        IconButton(vm::togglePlay, Modifier.size(56.dp)) {
-            Icon(if (vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                if (vm.isPlaying) "일시정지" else "재생", tint = TextMain, modifier = Modifier.size(46.dp))
-        }
-        IconButton(vm::next, Modifier.size(50.dp)) { Icon(Icons.Default.SkipNext, "다음곡", tint = TextMain, modifier = Modifier.size(36.dp)) }
     }
 }

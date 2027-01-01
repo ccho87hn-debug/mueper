@@ -47,6 +47,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var nowTitle by mutableStateOf<String?>(null); private set
     var nowFile by mutableStateOf<String?>(null); private set
     var isPlaying by mutableStateOf(false); private set
+    var positionMs by mutableStateOf(0L); private set
+    var durationMs by mutableStateOf(0L); private set   // 모르면 0
 
     private var controller: MediaController? = null
 
@@ -61,6 +63,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (connectPlayer) connectController(ctx)
         if (connected) { loadLibrary(); loadPlaylists() }
         viewModelScope.launch { pollJobs() }
+        viewModelScope.launch { pollPosition() }
+    }
+
+    /** 진행 막대용: 재생 위치/길이를 0.5초마다 갱신. */
+    private suspend fun pollPosition() {
+        while (true) {
+            delay(500)
+            val c = controller ?: continue
+            positionMs = c.currentPosition.coerceAtLeast(0L)
+            durationMs = c.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0 } ?: 0L
+        }
+    }
+
+    fun seekTo(ms: Long) {
+        val c = controller ?: return
+        val target = if (durationMs > 0) ms.coerceIn(0L, durationMs) else ms.coerceAtLeast(0L)
+        c.seekTo(target)
+        positionMs = target
     }
 
     private fun connectController(ctx: Application) {
@@ -98,7 +118,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         controller?.run { stop(); clearMediaItems() }
         library = emptyList(); playlists = emptyList(); results = emptyList(); jobs.clear(); tracked.clear()
         libraryError = null; searchError = null
-        nowTitle = null; nowFile = null; isPlaying = false
+        nowTitle = null; nowFile = null; isPlaying = false; positionMs = 0L; durationMs = 0L
         connectError = message
         connected = false
     }
@@ -258,8 +278,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     @androidx.annotation.VisibleForTesting
     internal fun setDemo(
         lib: List<Song>, pls: List<Playlist>, res: List<Video>, jobMap: Map<String, Job>,
-        title: String?, playing: Boolean,
+        title: String?, playing: Boolean, posMs: Long = 0L, durMs: Long = 0L,
     ) {
+        positionMs = posMs; durationMs = durMs
         library = lib; playlists = pls; results = res; jobs.putAll(jobMap)
         nowTitle = title; nowFile = lib.firstOrNull()?.file; isPlaying = playing; connected = true
     }

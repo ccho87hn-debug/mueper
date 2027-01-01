@@ -65,7 +65,7 @@ class ScreenshotTest {
                 "vvvvvvvvvv3" to Job("vvvvvvvvvv3", "done", null),
                 "vvvvvvvvvv4" to Job("vvvvvvvvvv4", "error", "HTTP Error 429"),
             ),
-            "flex (Prod. By 기리보이)", true,
+            "flex (Prod. By 기리보이)", true, posMs = 78_000L, durMs = 201_000L,
         )
         return v
     }
