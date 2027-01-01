@@ -289,6 +289,19 @@ private fun BottomTabs(tab: Int, onSelect: (Int) -> Unit) {
 @Composable
 internal fun SearchScreen(vm: MainViewModel, initialQuery: String = "") {
     var q by remember { mutableStateOf(initialQuery) }
+    var ask by remember { mutableStateOf<Video?>(null) }   // 설치 확인 대상
+    ask?.let { v ->
+        AppDialog(
+            "설치할까요?", { ask = null },
+            confirm = { TextButton({ ask = null; vm.download(v) }) { Text("네", color = Beige, fontSize = 16.sp, fontWeight = FontWeight.Bold) } },
+            dismissLabel = "아니요",
+        ) {
+            Column {
+                Text(v.title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("서버에 mp3로 저장해요.", color = Dim, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)
@@ -321,7 +334,7 @@ internal fun SearchScreen(vm: MainViewModel, initialQuery: String = "") {
                     Text("검색 결과", fontSize = 20.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 6.dp))
                 }
-                items(vm.results, key = { it.id }) { v -> VideoRow(v, vm) }
+                items(vm.results, key = { it.id }) { v -> VideoRow(v, vm) { ask = v } }
             }
         }
     }
@@ -361,14 +374,14 @@ private fun fmt(sec: Int?): String =
     if (sec == null) "" else "%d:%02d".format(sec / 60, sec % 60)
 
 @Composable
-private fun VideoRow(v: Video, vm: MainViewModel) {
+private fun VideoRow(v: Video, vm: MainViewModel, onRequest: () -> Unit) {
     val job = vm.jobs[v.id]
     val saved = vm.library.any { it.id == v.id }
     val st = job?.status ?: if (saved) "done" else null
     val busy = st == "queued" || st == "downloading"
     Row(
         Modifier.fillMaxWidth().heightIn(min = 72.dp)
-            .clickable(enabled = !busy && st != "done") { vm.download(v) }
+            .clickable(enabled = !busy && st != "done") { onRequest() }
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -390,8 +403,8 @@ private fun VideoRow(v: Video, vm: MainViewModel) {
             when {
                 busy -> CircularProgressIndicator(Modifier.size(22.dp), color = Beige, strokeWidth = 2.dp)
                 st == "done" -> Icon(Icons.Default.CheckCircle, "저장됨", tint = Beige, modifier = Modifier.size(26.dp))
-                st == "error" -> IconButton({ vm.download(v) }) { Icon(Icons.Default.Refresh, "재시도", tint = ErrorC) }
-                else -> IconButton({ vm.download(v) }) { Icon(Icons.Default.Download, "받기", tint = TextMain, modifier = Modifier.size(28.dp)) }
+                st == "error" -> IconButton(onRequest) { Icon(Icons.Default.Refresh, "재시도", tint = ErrorC) }
+                else -> IconButton(onRequest) { Icon(Icons.Default.Download, "받기", tint = TextMain, modifier = Modifier.size(28.dp)) }
             }
         }
     }
