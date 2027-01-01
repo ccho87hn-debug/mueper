@@ -53,6 +53,7 @@ curl -H "X-Token: $TOKEN" -H "Range: bytes=0-99" -i "http://127.0.0.1:8080/api/s
 | GET | `/api/jobs` | 작업 상태: `queued` / `downloading` / `done` / `error` |
 | GET | `/api/library` | 저장된 mp3 (최신순) |
 | GET | `/api/stream/<file>` | Range 지원 스트리밍 |
+| DELETE | `/api/library/<file>` | 곡 파일 삭제 (재생목록에서도 빠짐, 되돌릴 수 없음) |
 | GET/POST | `/api/playlists` | 재생목록 목록 / 새로 만들기 `{name}` |
 | PUT/DELETE | `/api/playlists/<id>` | 이름·곡 변경 `{name?, files?}` / 목록 삭제 (곡 파일은 유지) |
 
@@ -156,7 +157,9 @@ Secrets를 등록하지 않으면 임시 키로 서명되어 기존 앱 위에 �
 - **재생목록:** 서버에 저장됩니다(앱을 지워도 유지). 곡 옆 버튼으로 추가, 목록에서 곡 빼기·이름 변경·목록 삭제. 곡 파일은 삭제되지 않습니다.
 - 재생은 Media3 `MediaSessionService`(포그라운드 서비스, `mediaPlayback`)라서 화면을 꺼도 유지되고 알림·잠금화면·블루투스 버튼이 동작합니다.
 - 파일은 캐시/다운로드하지 않습니다 (ExoPlayer 메모리 버퍼만 사용). 연결 정보는 폰 안에서 Android Keystore 키로 암호화해 저장합니다.
-- 만들지 않은 것: 반복·셔플, 곡 파일 삭제, 계정.
+- **곡 삭제:** 전체 곡에서 곡 옆 ⋮ → 삭제. 서버의 mp3가 지워지고 담긴 리스트에서도 빠집니다 (확인 창 있음).
+- **진행 막대:** 재생 바 위 막대를 누르거나 끌어서 원하는 위치로 이동합니다.
+- 만들지 않은 것: 반복·셔플, 계정.
 
 ## 백그라운드 재생이 끊길 때 (폰 절전 설정)
 

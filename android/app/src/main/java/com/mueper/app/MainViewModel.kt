@@ -191,6 +191,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         playlists = playlists.filter { it.id != id }
     }
 
+    /** 서버에서 곡 파일을 지운다. 재생목록과 재생 대기열에서도 뺀다. */
+    fun deleteSong(song: Song) = playlistOp {
+        Api.deleteSong(song.file)
+        library = library.filter { it.file != song.file }
+        playlists = playlists.map { p -> if (song.file in p.files) p.copy(files = p.files - song.file) else p }
+        song.id?.let { jobs.remove(it) }
+        controller?.let { c ->
+            for (i in c.mediaItemCount - 1 downTo 0) if (c.getMediaItemAt(i).mediaId == song.file) c.removeMediaItem(i)
+            if (c.mediaItemCount == 0) { nowTitle = null; nowFile = null; isPlaying = false }
+        }
+        notice = "삭제했어요"
+    }
+
     /** 재생목록의 index번째 곡부터, 목록 전체를 대기열로. 지워진 파일은 건너뛴다. */
     fun playPlaylist(pl: Playlist, index: Int) {
         val songs = pl.files.mapNotNull { f -> library.firstOrNull { it.file == f } }

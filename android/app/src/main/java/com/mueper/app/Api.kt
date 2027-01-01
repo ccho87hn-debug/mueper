@@ -131,6 +131,12 @@ object Api {
                 Request.Builder().url("$base/api/playlists/$id").put(o.toString().toRequestBody(JSON)).build())))
         }
 
+    suspend fun deleteSong(file: String) {
+        withContext(Dispatchers.IO) {
+            call(Request.Builder().url("$base/api/library/" + Uri.encode(file)).delete().build())
+        }
+    }
+
     suspend fun deletePlaylist(id: String) {
         withContext(Dispatchers.IO) { call(Request.Builder().url("$base/api/playlists/$id").delete().build()) }
     }

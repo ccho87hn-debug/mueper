@@ -405,7 +405,14 @@ internal fun LibraryScreen(vm: MainViewModel, startMode: Int = 0) {
     var mode by remember { mutableIntStateOf(startMode) }        // 0 내 리스트, 1 전체 곡
     var openId by remember { mutableStateOf<String?>(null) }
     var addTarget by remember { mutableStateOf<Song?>(null) }
+    var deleteTarget by remember { mutableStateOf<Song?>(null) }
     var creating by remember { mutableStateOf(false) }
+    deleteTarget?.let { song ->
+        AppDialog(
+            "곡 삭제", { deleteTarget = null },
+            confirm = { TextButton({ deleteTarget = null; vm.deleteSong(song) }) { Text("삭제", color = ErrorC) } },
+        ) { Text("\"${song.title}\"을(를) 서버에서 삭제할까요?\n파일이 지워져 되돌릴 수 없고, 담긴 리스트에서도 빠져요.") }
+    }
     if (confirm) AppDialog(
         "서버 변경", { confirm = false },
         confirm = { TextButton({ confirm = false; vm.logout() }) { Text("변경", color = Beige) } },
@@ -457,7 +464,7 @@ internal fun LibraryScreen(vm: MainViewModel, startMode: Int = 0) {
                     Text("리스트 추가", fontSize = 17.sp)
                 }
             }
-            if (vm.playlists.isEmpty()) item { Message("아직 리스트가 없어요. '전체 곡'에서 곡 옆 ⋮ 버튼으로 담을 수 있어요") }
+            if (vm.playlists.isEmpty()) item { Message("아직 리스트가 없어요. '전체 곡'에서 곡 옆 ⋮ → 내 리스트에 담기") }
             items(vm.playlists, key = { it.id }) { p ->
                 val ids = p.files.map { f -> vm.library.firstOrNull { it.file == f }?.id }
                 Row(
@@ -486,15 +493,36 @@ internal fun LibraryScreen(vm: MainViewModel, startMode: Int = 0) {
                     item { Spacer(Modifier.height(8.dp)) }
                     itemsIndexed(vm.library, key = { _, s -> s.file }) { i, s ->
                         SongRow(s, vm.nowFile == s.file, vm.isPlaying, onClick = { vm.play(i) }) {
-                            IconButton({ addTarget = s }, Modifier.size(48.dp)) {
-                                Icon(Icons.Default.MoreVert, "재생목록에 추가", tint = Dim)
-                            }
+                            SongMenu(onAdd = { addTarget = s }, onDelete = { deleteTarget = s })
                         }
                     }
                 }
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+/** 곡 옆 ⋮ 메뉴: 리스트에 담기 / 삭제 */
+@Composable
+private fun SongMenu(onAdd: () -> Unit, onDelete: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ open = true }, Modifier.size(48.dp)) { Icon(Icons.Default.MoreVert, "메뉴", tint = Dim) }
+        DropdownMenu(open, { open = false }, containerColor = Color(0xFF242424)) {
+            DropdownMenuItem(
+                text = { Text("내 리스트에 담기", fontSize = 16.sp) },
+                leadingIcon = { Icon(Icons.Default.Add, null, tint = TextMain) },
+                onClick = { open = false; onAdd() },
+                modifier = Modifier.heightIn(min = 52.dp),
+            )
+            DropdownMenuItem(
+                text = { Text("삭제", fontSize = 16.sp, color = ErrorC) },
+                leadingIcon = { Icon(Icons.Default.Delete, null, tint = ErrorC) },
+                onClick = { open = false; onDelete() },
+                modifier = Modifier.heightIn(min = 52.dp),
+            )
+        }
     }
 }
 

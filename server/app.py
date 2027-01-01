@@ -257,6 +257,33 @@ def playlists_delete(pid):
     return jsonify(ok=True)
 
 
+# ---------- 곡 삭제 (mp3 파일을 지우고 재생목록에서도 뺀다) ----------
+@app.delete("/api/library/<path:file>")
+def library_delete(file):
+    if "/" in file or "\\" in file or not file.endswith(".mp3"):
+        abort(400, "bad file")
+    p = (MUSIC_DIR / file).resolve()
+    if p.parent != MUSIC_DIR or not p.is_file():
+        abort(404, "not found")
+    m = FILE_ID_RE.search(p.name)
+    with jobs_lock:
+        if m and jobs.get(m.group(1), {}).get("status") in ("queued", "downloading"):
+            abort(409, "still downloading")
+        p.unlink()
+        if m:
+            jobs.pop(m.group(1), None)   # 다시 받을 수 있게 완료 기록도 지운다
+    with pl_lock:
+        items = pl_load()
+        changed = False
+        for pl in items:
+            if file in pl.get("files", []):
+                pl["files"] = [f for f in pl["files"] if f != file]
+                changed = True
+        if changed:
+            pl_save(items)
+    return jsonify(ok=True)
+
+
 if __name__ == "__main__":
     app.run(host=os.environ.get("MUSICBOX_HOST", "127.0.0.1"),
             port=int(os.environ.get("MUSICBOX_PORT", "8080")), threaded=True)
