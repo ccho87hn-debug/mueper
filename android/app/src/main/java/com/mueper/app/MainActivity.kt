@@ -9,6 +9,10 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -53,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -235,6 +241,9 @@ internal fun MainApp(vm: MainViewModel, notifOk: Boolean, startTab: Int = 1, ask
     ) { Text("폰의 배터리 절전이 앱을 멈출 수 있어요. 이 앱을 절전 제한에서 제외하면 재생이 끊기지 않아요.") }
 
     var tab by remember { mutableIntStateOf(startTab) }
+    var showPlayer by remember { mutableStateOf(false) }
+    if (vm.nowTitle == null) showPlayer = false
+    BackHandler(enabled = showPlayer) { showPlayer = false }
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) {
         if (askNotif && Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -253,7 +262,7 @@ internal fun MainApp(vm: MainViewModel, notifOk: Boolean, startTab: Int = 1, ask
                         }, Modifier.heightIn(min = 48.dp)) { Text("설정", color = Beige) }
                     }
                 }
-                if (vm.nowTitle != null) MiniPlayer(vm)
+                if (vm.nowTitle != null) MiniPlayer(vm) { showPlayer = true }
                 BottomTabs(tab) { tab = it; if (it == 1) vm.loadLibrary() }
             }
         },
@@ -262,6 +271,12 @@ internal fun MainApp(vm: MainViewModel, notifOk: Boolean, startTab: Int = 1, ask
             if (tab == 0) SearchScreen(vm) else LibraryScreen(vm, startMode)
         }
     }
+    // 재생 바를 누르면 FLO처럼 전체 화면 재생기
+    AnimatedVisibility(
+        showPlayer,
+        enter = slideInVertically(initialOffsetY = { it }),
+        exit = slideOutVertically(targetOffsetY = { it }),
+    ) { NowPlayingScreen(vm) { showPlayer = false } }
 }
 
 /** FLO처럼 아이콘 + 작은 글자, 배경은 화면과 같고 선택은 흰색. */
@@ -717,14 +732,14 @@ private fun SeekLine(vm: MainViewModel) {
 }
 
 @Composable
-private fun MiniPlayer(vm: MainViewModel) {
+private fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(Bar)) {
         SeekLine(vm)
         Row(
             Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(start = 18.dp, end = 6.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(vertical = 6.dp)) {
                 Text(vm.nowTitle.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Text(
                     if (vm.durationMs > 0) "${mmss(vm.positionMs)} / ${mmss(vm.durationMs)}"
@@ -739,5 +754,104 @@ private fun MiniPlayer(vm: MainViewModel) {
             }
             IconButton(vm::next, Modifier.size(50.dp)) { Icon(Icons.Default.SkipNext, "다음곡", tint = TextMain, modifier = Modifier.size(36.dp)) }
         }
+    }
+}
+
+// ---------- 전체 화면 재생기 (FLO 플레이어) ----------
+@Composable
+internal fun NowPlayingScreen(vm: MainViewModel, onClose: () -> Unit) {
+    val id = vm.nowFile?.let { f -> Regex("""\[([A-Za-z0-9_-]{11})]\.mp3$""").find(f)?.groupValues?.get(1) }
+    var dragFrac by remember { mutableStateOf<Float?>(null) }
+    val dur = vm.durationMs
+    val frac = dragFrac ?: if (dur > 0) (vm.positionMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
+    Column(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF2B2720), Bg, Bg)))
+            .clickable(enabled = false) {}          // 뒤 화면으로 터치가 새지 않게
+            .systemBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClose, Modifier.size(52.dp)) {
+                Icon(Icons.Default.KeyboardArrowDown, "닫기", tint = TextMain, modifier = Modifier.size(34.dp))
+            }
+        }
+        Spacer(Modifier.weight(0.6f))
+        BigCover(id)
+        Spacer(Modifier.weight(0.5f))
+        Text(vm.nowTitle.orEmpty(), color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 28.dp))
+        Text(if (vm.isPlaying) "재생 중" else "일시정지", color = Dim, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(24.dp))
+        ThinSeekBar(frac, enabled = dur > 0,
+            onDrag = { dragFrac = it },
+            onSeek = { f -> vm.seekTo((f * dur).toLong()); dragFrac = null },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp)) {
+            Text(mmss(if (dragFrac != null) (frac * dur).toLong() else vm.positionMs), color = Dim, fontSize = 13.sp)
+            Spacer(Modifier.weight(1f))
+            Text(if (dur > 0) mmss(dur) else "--:--", color = Dim, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(20.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+            IconButton(vm::previous, Modifier.size(64.dp)) {
+                Icon(Icons.Default.SkipPrevious, "이전곡", tint = TextMain, modifier = Modifier.size(48.dp))
+            }
+            IconButton(vm::togglePlay, Modifier.size(88.dp)) {
+                Icon(if (vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (vm.isPlaying) "일시정지" else "재생", tint = TextMain, modifier = Modifier.size(76.dp))
+            }
+            IconButton(vm::next, Modifier.size(64.dp)) {
+                Icon(Icons.Default.SkipNext, "다음곡", tint = TextMain, modifier = Modifier.size(48.dp))
+            }
+        }
+        Spacer(Modifier.weight(0.7f))
+    }
+}
+
+/** FLO 플레이어처럼 얇은 선 + 동그란 손잡이. 누르면 이동, 끌면 놓는 곳으로 이동. */
+@Composable
+private fun ThinSeekBar(frac: Float, enabled: Boolean, onDrag: (Float) -> Unit, onSeek: (Float) -> Unit, modifier: Modifier = Modifier) {
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    var dragging by remember { mutableStateOf(false) }
+    var last by remember { mutableFloatStateOf(0f) }
+    Box(
+        modifier.height(36.dp)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(enabled) {
+                if (enabled) detectTapGestures { o -> onSeek((o.x / widthPx).coerceIn(0f, 1f)) }
+            }
+            .pointerInput(enabled) {
+                if (enabled) detectHorizontalDragGestures(
+                    onDragStart = { o -> dragging = true; last = (o.x / widthPx).coerceIn(0f, 1f); onDrag(last) },
+                    onHorizontalDrag = { c, _ -> c.consume(); last = (c.position.x / widthPx).coerceIn(0f, 1f); onDrag(last) },
+                    onDragEnd = { dragging = false; onSeek(last) },
+                    onDragCancel = { dragging = false; onSeek(last) },
+                )
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF3A3A3A)))
+        Box(Modifier.fillMaxWidth(frac).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Beige))
+        val thumb = if (dragging) 18.dp else 13.dp
+        Box(Modifier.fillMaxWidth(frac), contentAlignment = Alignment.CenterEnd) {
+            Box(Modifier.offset(x = thumb / 2).size(thumb).clip(CircleShape).background(if (enabled) Beige else Color(0xFF5A5A5A)))
+        }
+    }
+}
+
+/** 큰 앨범 표지: 고화질 썸네일(없으면 기본 썸네일)을 정사각형으로. */
+@Composable
+private fun BigCover(id: String?) {
+    var url by remember(id) { mutableStateOf(id?.let { "https://i.ytimg.com/vi/$it/maxresdefault.jpg" }) }
+    Box(
+        Modifier.fillMaxWidth(0.82f).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(Field),
+        Alignment.Center,
+    ) {
+        Icon(Icons.Default.MusicNote, null, tint = Color(0xFF5A5A5A), modifier = Modifier.fillMaxSize(0.35f))
+        if (url != null) AsyncImage(
+            url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+            onError = { if (url?.contains("maxres") == true) url = "https://i.ytimg.com/vi/$id/mqdefault.jpg" },
+        )
     }
 }

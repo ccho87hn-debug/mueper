@@ -76,4 +76,5 @@ class ScreenshotTest {
     @Test fun library_lists() { val v = vm(); shot("1_library_lists") { MainApp(v, true, startTab = 1, askNotif = false, startMode = 0) } }
     @Test fun library_songs() { val v = vm(); shot("2_library_songs") { MainApp(v, true, startTab = 1, askNotif = false, startMode = 1) } }
     @Test fun search_results() { val v = vm(); shot("3_search_results") { MainApp(v, true, startTab = 0, askNotif = false) } }
+    @Test fun now_playing() { val v = vm(); shot("4_now_playing") { NowPlayingScreen(v) {} } }
 }
