@@ -35,11 +35,17 @@ sed "s/__USER__/$RUN_USER/" "$SRC/deploy/mueper.service" > /etc/systemd/system/m
 install -m 644 "$SRC/deploy/yt-dlp-update.service" /etc/systemd/system/
 install -m 644 "$SRC/deploy/yt-dlp-update.timer" /etc/systemd/system/
 
+# 짧은 관리 명령어: mueper qr / status / restart / logs / token / update
+sed "s|__REPO__|$(cd "$SRC/.." && pwd)|" "$SRC/deploy/mueper" > /usr/local/bin/mueper
+chmod 755 /usr/local/bin/mueper
+
 systemctl daemon-reload
-systemctl enable --now mueper.service
+systemctl enable mueper.service
+systemctl restart mueper.service      # 업데이트 때도 새 코드로 바로 바뀌게
 systemctl enable --now yt-dlp-update.timer
 
 echo
 echo "설치 완료. 앱에 넣을 토큰:"
 grep MUSICBOX_TOKEN /etc/mueper.env
+echo "앞으로는 짧은 명령어를 쓰세요: mueper qr (QR), mueper status, mueper update"
 echo "확인: curl -H \"X-Token: <토큰>\" http://127.0.0.1:8080/api/library"

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Mueper 서버 관리용 짧은 명령어. install.sh가 /usr/local/bin/mueper 로 설치한다.
+REPO="__REPO__"
+case "${1:-}" in
+  qr)      exec "$REPO/server/deploy/show-qr.sh" ;;
+  status)  systemctl status mueper --no-pager ;;
+  restart) sudo systemctl restart mueper && echo "재시작했어요" ;;
+  logs)    journalctl -u mueper -n 50 --no-pager ;;
+  token)   sudo grep '^MUSICBOX_TOKEN=' /etc/mueper.env | cut -d= -f2- ;;
+  update)  cd "$REPO" && git pull && cd server && sudo ./deploy/install.sh ;;
+  *)
+    cat <<HELP
+사용법: mueper <명령>
+  qr       앱 연결용 QR 띄우기
+  status   서버 상태 보기
+  restart  서버 재시작
+  logs     최근 로그 50줄
+  token    토큰 보기 (남에게 보이지 않게 주의)
+  update   최신 코드 받고 다시 설치
+HELP
+    ;;
+esac

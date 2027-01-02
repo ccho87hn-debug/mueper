@@ -59,6 +59,18 @@ curl -H "X-Token: $TOKEN" -H "Range: bytes=0-99" -i "http://127.0.0.1:8080/api/s
 
 인증: `X-Token` 헤더 또는 `?token=` 쿼리.
 
+### 짧은 관리 명령어
+설치하면 `mueper` 명령어가 생깁니다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `mueper qr` | 앱 연결용 QR 띄우기 |
+| `mueper status` | 서버 상태 |
+| `mueper restart` | 서버 재시작 |
+| `mueper logs` | 최근 로그 50줄 |
+| `mueper token` | 토큰 보기 |
+| `mueper update` | 최신 코드 받고 다시 설치(재시작 포함) |
+
 ## 2. 덮개를 닫아도 안 꺼지게 하기
 
 ```bash
